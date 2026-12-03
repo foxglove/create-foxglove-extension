@@ -1,6 +1,6 @@
 # topic-aliasing-extension
 
-This is an example of a Foxglove [topic alias extension](https://docs.foxglove.dev/docs/visualization/extensions/introduction#topic-aliases-1). Topic alias extensions
+This is an example of a Foxglove [topic alias extension](https://foxglove.dev/docs/extensions#topic-aliases). Topic alias extensions
 dynamically alias data source topics to topics with new names of your choosing.
 
 This example automatically remaps all topics as well as remapping a specific topic
@@ -46,4 +46,4 @@ You can publish the extension for the public marketplace or privately for your
 organization.
 
 See documentation here:
-https://docs.foxglove.dev/docs/visualization/extensions/publish/#packaging-your-extension
+https://foxglove.dev/docs/extensions/publish#packaging-your-extension

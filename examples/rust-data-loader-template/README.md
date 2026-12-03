@@ -1,6 +1,6 @@
 # Foxglove Data Loader Template
 
-This is a simple [Foxglove](http://foxglove.dev/) [extension](https://docs.foxglove.dev/docs/visualization/extensions) that provides the building blocks for writing support for a custom file format.
+This is a simple [Foxglove](http://foxglove.dev/) [extension](https://foxglove.dev/docs/extensions) that provides the building blocks for writing support for a custom file format.
 
 ## Building
 

@@ -5,7 +5,7 @@
 ## Introduction
 
 [Foxglove](https://foxglove.dev) allows developers to create
-[extensions](https://docs.foxglove.dev/docs/visualization/extensions/introduction), or custom code
+[extensions](https://foxglove.dev/docs/extensions), or custom code
 that is loaded and executed inside the Foxglove application. Extensions are authored in TypeScript
 using the `@foxglove/extension` SDK.
 

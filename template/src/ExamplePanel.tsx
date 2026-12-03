@@ -58,7 +58,7 @@ function ExamplePanel({ context }: { context: PanelExtensionContext }): ReactEle
       <h2>Welcome to your new extension panel!</h2>
       <p>
         Check the{" "}
-        <a href="https://docs.foxglove.dev/docs/visualization/extensions/introduction">
+        <a href="https://foxglove.dev/docs/extensions">
           documentation
         </a>{" "}
         for more details on building extension panels for Foxglove.

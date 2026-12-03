@@ -2,5 +2,5 @@
 
 ## _A Foxglove Extension_
 
-This is a simple [Foxglove](http://foxglove.dev/) [extension panel](https://docs.foxglove.dev/docs/visualization/extensions/api/panel) that demonstrates
+This is a simple [Foxglove](http://foxglove.dev/) [extension panel](https://foxglove.dev/docs/extensions/extension-api/type-aliases/PanelExtensionContext) that demonstrates
 rendering compressed image messages and subscribing to a topic selected by the user.

@@ -1,6 +1,6 @@
 # ${NAME}
 
-[Foxglove](https://foxglove.dev) allows developers to create [extensions](https://docs.foxglove.dev/docs/visualization/extensions/introduction), or custom code that is loaded and executed inside the Foxglove application. This can be used to add custom panels. Extensions are authored in TypeScript using the `@foxglove/extension` SDK.
+[Foxglove](https://foxglove.dev) allows developers to create [extensions](https://foxglove.dev/docs/extensions), or custom code that is loaded and executed inside the Foxglove application. This can be used to add custom panels. Extensions are authored in TypeScript using the `@foxglove/extension` SDK.
 
 ## Develop
 
@@ -36,4 +36,4 @@ This command will package the extension into a `.foxe` file in the local directo
 
 You can publish the extension to the public registry or privately for your organization.
 
-See documentation here: https://docs.foxglove.dev/docs/visualization/extensions/publish/#packaging-your-extension
+See documentation here: https://foxglove.dev/docs/extensions/publish#packaging-your-extension
