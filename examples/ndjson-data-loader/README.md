@@ -2,7 +2,7 @@
 
 ## A Foxglove Data Loader
 
-This is a simple [Foxglove](http://foxglove.dev/) [extension](https://docs.foxglove.dev/docs/visualization/extensions/) that demonstrates loading a custom file format.
+This is a simple [Foxglove](http://foxglove.dev/) [extension](https://foxglove.dev/docs/extensions) that demonstrates loading a custom file format.
 
 ---
 
