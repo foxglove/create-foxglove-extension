@@ -166,8 +166,10 @@ Check your UI library's provider for options that turn them off. For example:
   and `disableGlobalStyle`. Even with both, it sets `color-scheme` and `data-theme` on the page's
   `<html>` element and adds a class to `<body>`, which can change the app's scrollbars and form
   controls.
-- Chakra UI 3's `ChakraProvider` adds a reset and page styles from the system you pass it,
-  including rules on `html` and `*`.
+- Chakra UI 3's `ChakraProvider` adds a reset and page styles from the system you pass it. Pass
+  `preflight: { scope: ".my-panel" }` to `createSystem` so the reset applies only inside your
+  panel. Its default global styles still set rules on `html` and `*`, so check what your system's
+  `globalCss` adds.
 - MUI's `ThemeProvider` with `cssVariables` sets `color-scheme` on `:root`. Pass
   `cssVariables: { rootSelector: ".my-panel" }` to `createTheme` to keep it on your panel.
 
