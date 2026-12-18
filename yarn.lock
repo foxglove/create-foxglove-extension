@@ -2421,6 +2421,8 @@ __metadata:
     ncp: "npm:2.0.0"
     node-fetch: "npm:2.7.0"
     path-browserify: "npm:1.0.1"
+    postcss: "npm:8.5.25"
+    postcss-selector-parser: "npm:7.1.1"
     prettier: "npm:3.3.3"
     rimraf: "npm:6.1.2"
     sanitize-filename: "npm:1.6.3"
@@ -5742,7 +5744,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"postcss-selector-parser@npm:^7.0.0":
+"postcss-selector-parser@npm:7.1.1, postcss-selector-parser@npm:^7.0.0":
   version: 7.1.1
   resolution: "postcss-selector-parser@npm:7.1.1"
   dependencies:
@@ -5759,7 +5761,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"postcss@npm:^8.4.33":
+"postcss@npm:8.5.25, postcss@npm:^8.4.33":
   version: 8.5.25
   resolution: "postcss@npm:8.5.25"
   dependencies:

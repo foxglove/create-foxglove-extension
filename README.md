@@ -55,13 +55,82 @@ config file should look something like this:
 module.exports = {
   webpack: (config) => {
     config.module.rules.push({
-      test: /\.css$/i,
-      use: ["style-loader", "css-loader"],
+      test: /\.svg$/i,
+      type: "asset/inline",
     });
     return config;
   },
 };
 ```
+
+## Styling Your Extension
+
+Foxglove loads your extension's styles into the same page as the app. A CSS rule that isn't scoped
+to your extension, such as a rule on `body`, `*` or `button`, restyles the Foxglove app around your
+panels too. Global resets cause this most often. Examples are `normalize.css`, Bootstrap, Tailwind's
+preflight and MUI's `CssBaseline`.
+
+`foxglove-extension build` fails when your extension includes global styles, and it lists each
+rule or import that it rejected.
+
+### CSS files
+
+To import CSS files, install the loaders that the build uses for them:
+
+```sh
+npm install --save-dev style-loader css-loader
+```
+
+Every rule must select elements through a class, an id or a `data-` attribute. Rules on `html`,
+`body` and `:root` are rejected. The build checks every CSS file that your extension imports,
+including files from packages and files pulled in with `@import`. Rules that only set custom
+properties, such as `:root { --my-panel-accent: red; }`, are allowed.
+
+Give your panel's root element a class and put every rule under it:
+
+```tsx
+function ExamplePanel(): React.JSX.Element {
+  return <div className="my-panel">{/* ... */}</div>;
+}
+```
+
+```css
+/* Restyles every button in Foxglove */
+button {
+  border-radius: 0;
+}
+
+/* Restyles only the buttons in your panel */
+.my-panel button {
+  border-radius: 0;
+}
+```
+
+If a package's stylesheet fails the check, import a stylesheet from that package without its
+global reset, or leave the stylesheet out. For Tailwind CSS, turn off preflight. In Tailwind 3, set
+`corePlugins: { preflight: false }` in `tailwind.config.js`. In Tailwind 4, import
+`tailwindcss/theme.css` and `tailwindcss/utilities.css` instead of `tailwindcss`.
+
+### CSS-in-JS
+
+The build also rejects these imports in your extension's own source files:
+
+| Import                                                                                 | Use instead                                                         |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `CssBaseline` from `@mui/material` or `@mui/joy`                                       | `ScopedCssBaseline` around your panel                               |
+| `GlobalStyles` from `@mui/material`, `@mui/joy`, `@mui/system` or `@mui/styled-engine` | `sx`, `styled`, or rules under a class on your panel's root element |
+| `Global` from `@emotion/react`                                                         | `css` or `styled`                                                   |
+| `injectGlobal` from `@emotion/css`                                                     | `css`                                                               |
+| `createGlobalStyle` from `styled-components`                                           | `styled`                                                            |
+| `CSSReset` from `@chakra-ui/react`                                                     | Leave it out and pass `resetCSS={false}` to `ChakraProvider`        |
+
+Some UI libraries add global styles from a provider component, and the build can't detect those.
+For example, Chakra UI 2's `ChakraProvider` adds a reset and page styles unless you pass
+`resetCSS={false}` and `disableGlobalStyle`. Check your UI library's provider for options like
+these.
+
+Styles that your code sets at run time, such as on `document.body`, reach the app as well. Set
+them on your panel's own elements instead.
 
 ## Publishing Your Extension
 
