@@ -58,8 +58,10 @@ const APP_ATTRIBUTES = new Set(["data-color-mode", "data-testid"]);
 const APP_CLASS = /^(?:Mui|mosaic(?:-|$))/;
 
 // Attribute operators that compare against the whole value or a whole word of it. A substring
-// match such as `[class*=Button]` also matches app class names.
-const EXACT_ATTRIBUTE_OPERATORS = new Set(["=", "~=", "|=", "^="]);
+// match such as `[class*=Button]` can match app class names too, unless its value is a library's
+// namespace prefix such as `language-` or `ag-theme-`.
+const EXACT_ATTRIBUTE_OPERATORS = new Set(["=", "~=", "|="]);
+const NAMESPACE_PREFIX = /^[a-z][a-z0-9]*-/i;
 
 const MAX_REPORTED_SELECTORS = 20;
 
@@ -397,15 +399,17 @@ function isScoping(node: selectorParser.Node): boolean {
       const name = node.attribute.toLowerCase();
       if (name === "class" || name === "id") {
         // `[class]` and `[id]` with no value match nearly every element.
-        const value = node.value;
-        return (
-          value != undefined &&
-          value !== "" &&
-          node.insensitive !== true &&
-          node.operator != undefined &&
-          EXACT_ATTRIBUTE_OPERATORS.has(node.operator) &&
-          (name === "class" ? !APP_CLASS.test(value) : !APP_IDS.has(value))
-        );
+        const value = node.value?.trim();
+        if (
+          value == undefined ||
+          value === "" ||
+          node.insensitive === true ||
+          node.operator == undefined ||
+          (name === "class" ? APP_CLASS.test(value) : APP_IDS.has(value))
+        ) {
+          return false;
+        }
+        return EXACT_ATTRIBUTE_OPERATORS.has(node.operator) || NAMESPACE_PREFIX.test(value);
       }
       return name.startsWith("data-") && !APP_ATTRIBUTES.has(name);
     }
