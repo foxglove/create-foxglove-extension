@@ -2,13 +2,20 @@ import * as path from "path";
 import type * as ts from "typescript";
 import type { LoaderContext } from "webpack";
 
+import { ALLOWED_GLOBAL_STYLE_WARNING, type AllowedImport } from "./globalStyleAllowlist";
 import {
   findGlobalStyleImports,
   formatGlobalStyleImportError,
   GLOBAL_STYLE_MODULES,
+  importedName,
 } from "./globalStyleImports";
 
-type SourceMap = Parameters<LoaderContext<unknown>["callback"]>[2];
+type Options = {
+  /** Imports that `allowGlobalStyles.imports` in config.ts allows */
+  readonly allowImports?: readonly AllowedImport[];
+};
+
+type SourceMap = Parameters<LoaderContext<Options>["callback"]>[2];
 
 let typescript: typeof ts | undefined;
 
@@ -18,7 +25,7 @@ let typescript: typeof ts | undefined;
  * Passes the source through unchanged.
  */
 export default function globalStyleImportsLoader(
-  this: LoaderContext<unknown>,
+  this: LoaderContext<Options>,
   source: string,
   map?: SourceMap,
 ): void {
@@ -27,8 +34,21 @@ export default function globalStyleImportsLoader(
     typescript ??= loadTypeScript(this.rootContext);
     if (typescript != undefined) {
       const file = path.relative(this.rootContext, this.resourcePath).split(path.sep).join("/");
+      const allowImports = this.getOptions().allowImports ?? [];
       for (const item of findGlobalStyleImports(typescript, this.resourcePath, source)) {
-        this.emitError(new Error(formatGlobalStyleImportError(file, item)));
+        const name = importedName(item);
+        if (
+          allowImports.some((allowed) => allowed.name === name && allowed.from === item.moduleName)
+        ) {
+          this.emitWarning(
+            new Error(
+              `${ALLOWED_GLOBAL_STYLE_WARNING} ${file}:${item.line}:${item.column} imports ${name} ` +
+                `from "${item.moduleName}"`,
+            ),
+          );
+        } else {
+          this.emitError(new Error(formatGlobalStyleImportError(file, item)));
+        }
       }
     }
   }

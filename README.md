@@ -124,7 +124,8 @@ button {
 
 If a package's stylesheet fails the check, import a stylesheet from that package without its
 global reset. If you need the stylesheet as it is, copy it into your extension and scope or remove
-its global rules.
+its global rules, or allow it as described in
+[Allowing a global stylesheet or import](#allowing-a-global-stylesheet-or-import).
 
 For Tailwind CSS, turn off preflight. In Tailwind 3, set `corePlugins: { preflight: false }` in
 `tailwind.config.js`. In Tailwind 4, import `tailwindcss/theme.css` and `tailwindcss/utilities.css`
@@ -164,6 +165,26 @@ app's scrollbars and form controls. Check your UI library's provider for options
 
 Styles that your code sets at run time, such as on `document.body`, reach the app as well. Set
 them on your panel's own elements instead.
+
+### Allowing a global stylesheet or import
+
+Some global styles can't be scoped, such as a stylesheet that a package imports from its own code.
+To build anyway, list them in `allowGlobalStyles` in your `config.ts`. The build then prints a
+warning for each one instead of failing. An allowed style still applies to the whole Foxglove app,
+so only allow styles that you have checked don't change it.
+
+```typescript
+module.exports = {
+  allowGlobalStyles: {
+    // Stylesheets, as paths relative to your extension's directory, as the build error prints them
+    files: ["node_modules/katex/dist/katex.css"],
+    // Imports, by the name and module that the build error prints
+    imports: [{ name: "GlobalStyles", from: "@mui/material" }],
+  },
+};
+```
+
+`allowGlobalStyles` can sit next to `webpack` in the same `config.ts`.
 
 ## Publishing Your Extension
 

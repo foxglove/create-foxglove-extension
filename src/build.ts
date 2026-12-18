@@ -2,6 +2,11 @@ import { existsSync, realpathSync } from "fs";
 import * as path from "path";
 import webpack from "webpack";
 
+import {
+  ALLOWED_GLOBAL_STYLE_WARNING,
+  NO_ALLOWED_GLOBAL_STYLES,
+  parseAllowGlobalStyles,
+} from "./globalStyleAllowlist";
 import { addGlobalStyleChecks } from "./globalStyleChecks";
 import { info } from "./log";
 import buildWebpackConfig from "./webpackConfigExtension";
@@ -29,16 +34,20 @@ export async function buildCommand(options: BuildOptions = {}): Promise<void> {
   const configPath = path.join(extensionPath, "config.ts");
 
   let webpackConfig = buildWebpackConfig(extensionPath, entryPoint, env);
+  let allowGlobalStyles = NO_ALLOWED_GLOBAL_STYLES;
   if (existsSync(configPath)) {
     info(`Using config file at ${configPath}`);
     const config: unknown = await import(configPath);
     if (objectIsWebpackConfig(config)) {
       webpackConfig = config.webpack(webpackConfig);
     }
+    if (typeof config === "object" && config != undefined && "allowGlobalStyles" in config) {
+      allowGlobalStyles = parseAllowGlobalStyles(config.allowGlobalStyles);
+    }
   }
   // Extensions run in the Foxglove app's document. Fail the build on styles that would restyle the
   // app, including in rules that config.ts adds or changes.
-  webpackConfig = addGlobalStyleChecks(webpackConfig);
+  webpackConfig = addGlobalStyleChecks(webpackConfig, allowGlobalStyles);
   const compiler = webpack(webpackConfig);
 
   await new Promise<void>((resolve, reject) => {
@@ -56,6 +65,12 @@ export async function buildCommand(options: BuildOptions = {}): Promise<void> {
         if (result.hasErrors()) {
           reject(new Error(`build failed: ${getErrorOutput(result.compilation)}`));
           return;
+        }
+        for (const warning of result.compilation.getWarnings()) {
+          const start = warning.message.indexOf(ALLOWED_GLOBAL_STYLE_WARNING);
+          if (start !== -1) {
+            info(warning.message.slice(start));
+          }
         }
         info("Build complete");
         resolve();

@@ -3,6 +3,7 @@ import * as path from "path";
 import { dirSync, type DirResult } from "tmp";
 
 import { buildCommand } from "./build";
+import { info } from "./log";
 
 jest.setTimeout(120 * 1000);
 
@@ -95,6 +96,49 @@ describe("buildCommand global style checks", () => {
         "node_modules/fake-reset/reset.css": "button { all: unset; }\n",
       }),
     ).rejects.toThrow(/node_modules\/fake-reset\/reset\.css:1:1 {2}button/);
+  });
+
+  it("allows the stylesheets and imports that config.ts lists in allowGlobalStyles", async () => {
+    const files = {
+      "src/index.ts": [
+        'import "fake-reset/reset.css";',
+        'import { createGlobalStyle } from "styled-components";',
+        "export const style = createGlobalStyle;",
+        "",
+      ].join("\n"),
+      "node_modules/fake-reset/package.json": JSON.stringify({ name: "fake-reset" }),
+      "node_modules/fake-reset/reset.css": "button { all: unset; }\n",
+      ...fakePackage("styled-components", "export function createGlobalStyle() {}"),
+    };
+    await expect(buildExtension(files)).rejects.toThrow(
+      'add "node_modules/fake-reset/reset.css" to allowGlobalStyles.files in config.ts',
+    );
+
+    const configTs = `
+      module.exports = {
+        allowGlobalStyles: {
+          files: ["node_modules/fake-reset/reset.css"],
+          imports: [{ name: "createGlobalStyle", from: "styled-components" }],
+        },
+      };
+    `;
+    jest.mocked(info).mockClear();
+    await expect(buildExtension({ ...files, "config.ts": configTs })).resolves.toBeDefined();
+    expect(jest.mocked(info).mock.calls.map(([message]) => message)).toEqual(
+      expect.arrayContaining([
+        "Allowed by allowGlobalStyles in config.ts: node_modules/fake-reset/reset.css (1 global CSS rule)",
+        'Allowed by allowGlobalStyles in config.ts: src/index.ts:2:10 imports createGlobalStyle from "styled-components"',
+      ]),
+    );
+  });
+
+  it("rejects a malformed allowGlobalStyles", async () => {
+    await expect(
+      buildExtension({
+        "config.ts": 'module.exports = { allowGlobalStyles: { files: "src/styles.css" } };',
+        "src/index.ts": "export {};\n",
+      }),
+    ).rejects.toThrow("allowGlobalStyles in config.ts must look like");
   });
 
   it("fails when the extension imports a global style API", async () => {

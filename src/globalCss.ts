@@ -106,6 +106,12 @@ export function formatGlobalCssError(file: string, found: readonly GlobalSelecto
       "under it, for example `.my-panel button` instead of `button`. Rules on html, body and :root " +
       "are not allowed. If the rules come from a package, import a stylesheet from it that doesn't " +
       "include its global reset, or copy the stylesheet into your extension and scope its rules.",
+    ...(file.includes("node_modules/")
+      ? [
+          `If you can't change or replace this stylesheet, add "${file}" to ` +
+            "allowGlobalStyles.files in config.ts to allow it.",
+        ]
+      : []),
     `See ${STYLING_DOCS_URL}`,
   ].join("\n");
 }

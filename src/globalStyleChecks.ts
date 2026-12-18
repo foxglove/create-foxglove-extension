@@ -1,5 +1,7 @@
 import type { Configuration, RuleSetRule, RuleSetUseItem } from "webpack";
 
+import { type AllowGlobalStyles, NO_ALLOWED_GLOBAL_STYLES } from "./globalStyleAllowlist";
+
 const GLOBAL_CSS_LOADER = require.resolve("./globalCssLoader");
 const GLOBAL_STYLE_IMPORTS_LOADER = require.resolve("./globalStyleImportsLoader");
 
@@ -17,12 +19,19 @@ type UseEntry = Extract<RuleSetRule["use"], unknown[]>[number];
  *   files pulled in with `@import` still run through the same loaders, the check included.
  * - The extension's own source files get the global style import check before ts-loader.
  */
-export function addGlobalStyleChecks(config: Configuration): Configuration {
+export function addGlobalStyleChecks(
+  config: Configuration,
+  allow: AllowGlobalStyles = NO_ALLOWED_GLOBAL_STYLES,
+): Configuration {
+  const cssCheck: RuleSetUseItem = {
+    loader: GLOBAL_CSS_LOADER,
+    options: { allowFiles: allow.files },
+  };
   const rules = config.module?.rules;
   if (rules != undefined) {
     for (const rule of rules) {
       if (isRule(rule)) {
-        addCssCheck(rule);
+        addCssCheck(rule, cssCheck);
       }
     }
   }
@@ -36,17 +45,17 @@ export function addGlobalStyleChecks(config: Configuration): Configuration {
         // Files imported as raw strings aren't run.
         resourceQuery: { not: [/\?raw$/] },
         enforce: "pre",
-        use: [GLOBAL_STYLE_IMPORTS_LOADER],
+        use: [{ loader: GLOBAL_STYLE_IMPORTS_LOADER, options: { allowImports: allow.imports } }],
       },
     ],
   };
   return config;
 }
 
-function addCssCheck(rule: RuleSetRule): void {
+function addCssCheck(rule: RuleSetRule, cssCheck: RuleSetUseItem): void {
   for (const nested of [...(rule.rules ?? []), ...(rule.oneOf ?? [])]) {
     if (isRule(nested)) {
-      addCssCheck(nested);
+      addCssCheck(nested, cssCheck);
     }
   }
   if (!Array.isArray(rule.use)) {
@@ -65,7 +74,7 @@ function addCssCheck(rule: RuleSetRule): void {
   if (withImportLoaders == undefined) {
     return;
   }
-  use.splice(cssIndex, 1, withImportLoaders, GLOBAL_CSS_LOADER);
+  use.splice(cssIndex, 1, withImportLoaders, cssCheck);
   rule.use = use;
 }
 

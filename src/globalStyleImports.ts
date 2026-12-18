@@ -166,9 +166,13 @@ export function findGlobalStyleImports(
   return found;
 }
 
+/** The name the build prints for an import, which `allowGlobalStyles.imports` matches */
+export function importedName(item: GlobalStyleImport): string {
+  return item.exportName === "default" ? path.posix.basename(item.moduleName) : item.exportName;
+}
+
 export function formatGlobalStyleImportError(file: string, item: GlobalStyleImport): string {
-  const name =
-    item.exportName === "default" ? path.posix.basename(item.moduleName) : item.exportName;
+  const name = importedName(item);
   const reason = reasonFor(item.moduleName, item.exportName) ?? "";
   return (
     `${file}:${item.line}:${item.column} imports ${name} from "${item.moduleName}": ${reason}\n` +

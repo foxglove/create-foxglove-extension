@@ -2,8 +2,14 @@ import * as path from "path";
 import type { LoaderContext } from "webpack";
 
 import { findGlobalSelectors, formatGlobalCssError, type GlobalSelector } from "./globalCss";
+import { ALLOWED_GLOBAL_STYLE_WARNING, normalizeFile } from "./globalStyleAllowlist";
 
-type SourceMap = Parameters<LoaderContext<unknown>["callback"]>[2];
+type Options = {
+  /** Stylesheets that `allowGlobalStyles.files` in config.ts allows */
+  readonly allowFiles?: readonly string[];
+};
+
+type SourceMap = Parameters<LoaderContext<Options>["callback"]>[2];
 
 // Vue adds a `[data-v-…]` attribute to every selector in a `<style scoped>` block, which scopes
 // it to the component.
@@ -16,7 +22,7 @@ const VUE_SCOPED = /[?&]scoped(?:=(?!false)|&|$)/;
  * restyle the Foxglove app.
  */
 export default function globalCssLoader(
-  this: LoaderContext<unknown>,
+  this: LoaderContext<Options>,
   source: string,
   map?: SourceMap,
 ): void {
@@ -36,16 +42,23 @@ export default function globalCssLoader(
   }
   if (found.length > 0) {
     const display = (file: string) => displayPath(this.rootContext, file);
-    this.emitError(
-      new Error(
-        formatGlobalCssError(
-          display(this.resourcePath),
-          found.map((item) =>
-            item.file != undefined ? { ...item, file: display(item.file) } : item,
+    const file = display(this.resourcePath);
+    const allowFiles = this.getOptions().allowFiles ?? [];
+    if (allowFiles.some((allowed) => normalizeFile(allowed) === file)) {
+      const count = found.length === 1 ? "1 global CSS rule" : `${found.length} global CSS rules`;
+      this.emitWarning(new Error(`${ALLOWED_GLOBAL_STYLE_WARNING} ${file} (${count})`));
+    } else {
+      this.emitError(
+        new Error(
+          formatGlobalCssError(
+            file,
+            found.map((item) =>
+              item.file != undefined ? { ...item, file: display(item.file) } : item,
+            ),
           ),
         ),
-      ),
-    );
+      );
+    }
   }
   this.callback(undefined, source, map);
 }
