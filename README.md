@@ -184,14 +184,16 @@ so only allow styles that you have checked don't change it.
 ```typescript
 module.exports = {
   allowGlobalStyles: {
-    // Stylesheets, as the build error suggests them: a path relative to your extension's
-    // directory, such as "node_modules/katex/dist/katex.css", or a package path
-    files: ["node_modules/katex/dist/katex.css"],
+    // Packages whose stylesheets may have global rules, by the name you install them by
+    packages: ["katex"],
     // Imports, by the name and module that the build error prints
     imports: [{ name: "GlobalStyles", from: "@mui/material" }],
   },
 };
 ```
+
+A package's entry covers all of its stylesheets, wherever your package manager installs it. Your
+extension's own stylesheets can't be allowed. Scope their rules instead.
 
 `allowGlobalStyles` can sit next to `webpack` in the same `config.ts`.
 

@@ -127,13 +127,13 @@ describe("buildCommand global style checks", () => {
       ...fakePackage("styled-components", "export function createGlobalStyle() {}"),
     };
     await expect(buildExtension(files)).rejects.toThrow(
-      'allow it by adding "node_modules/fake-reset/reset.css" to allowGlobalStyles.files',
+      'allow the package by adding "fake-reset" to allowGlobalStyles.packages',
     );
 
     const configTs = `
       module.exports = {
         allowGlobalStyles: {
-          files: ["node_modules/fake-reset/reset.css"],
+          packages: ["fake-reset"],
           imports: [{ name: "createGlobalStyle", from: "styled-components" }],
         },
       };
@@ -148,7 +148,7 @@ describe("buildCommand global style checks", () => {
     );
   });
 
-  it("suggests and accepts a stable allow entry for a package that pnpm links", async () => {
+  it("suggests and allows a package by name when pnpm links it", async () => {
     const files = {
       "src/index.ts": 'import "fake-reset/reset.css";\n',
       "node_modules/.pnpm/fake-reset@1.0.0/node_modules/fake-reset/package.json": JSON.stringify({
@@ -165,14 +165,12 @@ describe("buildCommand global style checks", () => {
       );
     };
     await expect(buildExtension(files, { beforeBuild: link })).rejects.toThrow(
-      'allow it by adding "node_modules/fake-reset/reset.css" to allowGlobalStyles.files',
+      'allow the package by adding "fake-reset" to allowGlobalStyles.packages',
     );
-    for (const entry of ["node_modules/fake-reset/reset.css", "fake-reset/reset.css"]) {
-      const configTs = `module.exports = { allowGlobalStyles: { files: ["${entry}"] } };`;
-      await expect(
-        buildExtension({ ...files, "config.ts": configTs }, { beforeBuild: link }),
-      ).resolves.toBeDefined();
-    }
+    const configTs = 'module.exports = { allowGlobalStyles: { packages: ["fake-reset"] } };';
+    await expect(
+      buildExtension({ ...files, "config.ts": configTs }, { beforeBuild: link }),
+    ).resolves.toBeDefined();
   });
 
   it("doesn't check CSS that css-loader exports as a string, such as for a shadow root", async () => {
@@ -255,7 +253,8 @@ describe("buildCommand global style checks", () => {
   });
 
   it.each([
-    '{ files: "src/styles.css" }',
+    '{ packages: "katex" }',
+    '{ files: ["node_modules/katex/dist/katex.css"] }',
     '{ file: ["src/styles.css"] }',
     '[{ files: ["src/styles.css"] }]',
     '{ imports: [{ name: "Global" }] }',

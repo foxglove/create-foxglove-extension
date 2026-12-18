@@ -110,7 +110,7 @@ export function findGlobalSelectors(
 export function formatGlobalCssError(
   file: string,
   found: readonly GlobalSelector[],
-  allowEntries: readonly string[] = [],
+  packages: readonly string[] = [],
 ): string {
   const lines = found.slice(0, MAX_REPORTED_SELECTORS).map((item) => {
     const itemFile = item.file ?? file;
@@ -128,11 +128,11 @@ export function formatGlobalCssError(
       "under it, for example `.my-panel button` instead of `button`. Rules on html, body and :root " +
       "are not allowed. If the rules come from a package, import a stylesheet from it that doesn't " +
       "include its global reset, or copy the stylesheet into your extension and scope its rules.",
-    ...(allowEntries.length > 0
+    ...(packages.length > 0
       ? [
-          "If you can't change or replace a package's stylesheet, allow it by adding " +
-            allowEntries.map((entry) => `"${entry}"`).join(", ") +
-            " to allowGlobalStyles.files in config.ts.",
+          "If you can't change or replace a package's stylesheet, allow the package by adding " +
+            packages.map((name) => `"${name}"`).join(", ") +
+            " to allowGlobalStyles.packages in config.ts.",
         ]
       : []),
     `See ${STYLING_DOCS_URL}`,

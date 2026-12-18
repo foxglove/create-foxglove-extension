@@ -9,12 +9,12 @@ export type AllowedImport = {
  * warning for each of them instead of failing.
  */
 export type AllowGlobalStyles = {
-  /** Stylesheets, as paths relative to the extension directory, such as `node_modules/x/x.css` */
-  readonly files: readonly string[];
+  /** Packages, by name, whose stylesheets may have global rules, such as `katex` */
+  readonly packages: readonly string[];
   readonly imports: readonly AllowedImport[];
 };
 
-export const NO_ALLOWED_GLOBAL_STYLES: AllowGlobalStyles = { files: [], imports: [] };
+export const NO_ALLOWED_GLOBAL_STYLES: AllowGlobalStyles = { packages: [], imports: [] };
 
 /** Starts the warning for each allowed global style, which the build prints even when it succeeds */
 export const ALLOWED_GLOBAL_STYLE_WARNING = "Allowed by allowGlobalStyles in config.ts:";
@@ -32,7 +32,7 @@ export const PRINTED_WARNINGS: readonly string[] = [
 ];
 
 const USAGE =
-  'allowGlobalStyles in config.ts must look like { files: ["node_modules/x/x.css"], ' +
+  'allowGlobalStyles in config.ts must look like { packages: ["katex"], ' +
   'imports: [{ name: "GlobalStyles", from: "@mui/material" }] }';
 
 /** Reads `allowGlobalStyles` from an extension's `config.ts`, and throws when it's malformed */
@@ -43,23 +43,18 @@ export function parseAllowGlobalStyles(value: unknown): AllowGlobalStyles {
   if (typeof value !== "object" || Array.isArray(value)) {
     throw new Error(USAGE);
   }
-  if (Object.keys(value).some((key) => key !== "files" && key !== "imports")) {
+  if (Object.keys(value).some((key) => key !== "packages" && key !== "imports")) {
     throw new Error(USAGE);
   }
-  const files: unknown = "files" in value ? value.files : [];
+  const packages: unknown = "packages" in value ? value.packages : [];
   const imports: unknown = "imports" in value ? value.imports : [];
-  if (!Array.isArray(files) || !files.every((file) => typeof file === "string")) {
+  if (!Array.isArray(packages) || !packages.every((name) => typeof name === "string")) {
     throw new Error(USAGE);
   }
   if (!Array.isArray(imports) || !imports.every(isAllowedImport)) {
     throw new Error(USAGE);
   }
-  return { files: files.map(normalizeFile), imports };
-}
-
-/** A path relative to the extension directory, with forward slashes and no leading `./` */
-export function normalizeFile(file: string): string {
-  return file.replace(/\\/g, "/").replace(/^\.\//, "");
+  return { packages, imports };
 }
 
 function isAllowedImport(value: unknown): value is AllowedImport {

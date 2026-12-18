@@ -26,7 +26,7 @@ export function addGlobalStyleChecks(
 ): Configuration {
   const cssCheck: RuleSetUseItem = {
     loader: GLOBAL_CSS_LOADER,
-    options: { allowFiles: allow.files },
+    options: { allowPackages: allow.packages },
   };
   const rules = config.module?.rules;
   if (rules != undefined) {

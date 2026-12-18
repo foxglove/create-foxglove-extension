@@ -1,4 +1,4 @@
-import { realpathSync } from "fs";
+import { readFileSync, realpathSync } from "fs";
 import * as path from "path";
 import type { Root } from "postcss";
 import type { LoaderContext } from "webpack";
@@ -7,8 +7,8 @@ import { findGlobalSelectors, formatGlobalCssError, type GlobalSelector } from "
 import { ALLOWED_GLOBAL_STYLE_WARNING } from "./globalStyleAllowlist";
 
 type Options = {
-  /** Stylesheets that `allowGlobalStyles.files` in config.ts allows */
-  readonly allowFiles?: readonly string[];
+  /** Packages whose stylesheets `allowGlobalStyles.packages` in config.ts allows */
+  readonly allowPackages?: readonly string[];
 };
 
 type Callback = LoaderContext<Options>["callback"];
@@ -79,11 +79,13 @@ function check(
 
 function report(loader: LoaderContext<Options>, found: readonly GlobalSelector[]): void {
   const rootContext = loader.rootContext;
-  const allowed = new Set(
-    (loader.getOptions().allowFiles ?? []).flatMap((entry) => resolveEntry(rootContext, entry)),
-  );
+  const allowPackages = new Set(loader.getOptions().allowPackages ?? []);
   const fileOf = (item: GlobalSelector) => item.file ?? loader.resourcePath;
-  const isAllowed = (item: GlobalSelector) => allowed.has(realPath(fileOf(item)));
+  const packageOf = (item: GlobalSelector) => owningPackage(fileOf(item), rootContext);
+  const isAllowed = (item: GlobalSelector) => {
+    const owner = packageOf(item);
+    return owner != undefined && allowPackages.has(owner);
+  };
   const display = (file: string) => displayPath(rootContext, file);
 
   const allowedItems = found.filter(isAllowed);
@@ -95,13 +97,11 @@ function report(loader: LoaderContext<Options>, found: readonly GlobalSelector[]
   }
   const blocked = found.filter((item) => !isAllowed(item));
   if (blocked.length > 0) {
-    // Suggest a stable entry for each package stylesheet, such as `node_modules/katex/x.css`,
-    // even when pnpm or a workspace puts the package somewhere else.
-    const allowEntries = new Set<string>();
+    const packages = new Set<string>();
     for (const item of blocked) {
-      const entry = packageEntry(fileOf(item));
-      if (entry != undefined) {
-        allowEntries.add(entry);
+      const owner = packageOf(item);
+      if (owner != undefined) {
+        packages.add(owner);
       }
     }
     loader.emitError(
@@ -109,26 +109,59 @@ function report(loader: LoaderContext<Options>, found: readonly GlobalSelector[]
         formatGlobalCssError(
           display(loader.resourcePath),
           blocked.map((item) => ({ ...item, file: display(fileOf(item)) })),
-          [...allowEntries],
+          [...packages],
         ),
       ),
     );
   }
 }
 
+// The package name in the nearest named package.json above each directory, by directory
+const packageNameByDirectory = new Map<string, string | undefined>();
+
 /**
- * The real paths an `allowGlobalStyles.files` entry can name: a path relative to the extension
- * directory, or a package path such as `katex/dist/katex.css`.
+ * The name of the package a stylesheet belongs to, from the nearest package.json with a name
+ * above it. Wherever the package manager puts the package, this is the name the extension
+ * imports it by. The extension's own stylesheets, outside its node_modules, belong to no package,
+ * so they can't be allowed.
  */
-function resolveEntry(rootContext: string, entry: string): string[] {
-  const resolved = [realPath(path.resolve(rootContext, entry))];
-  const packagePath = entry.replace(/\\/g, "/").replace(/^(?:\.\/)?node_modules\//, "");
-  try {
-    resolved.push(realPath(require.resolve(packagePath, { paths: [rootContext] })));
-  } catch {
-    // Not a package path
+function owningPackage(file: string, rootContext: string): string | undefined {
+  const realFile = realPath(file);
+  const relative = path.relative(realPath(rootContext), realFile);
+  const insideExtension = !relative.startsWith("..") && !path.isAbsolute(relative);
+  if (insideExtension && !relative.split(path.sep).includes("node_modules")) {
+    return undefined;
   }
-  return resolved;
+  return packageNameAbove(path.dirname(realFile));
+}
+
+function packageNameAbove(directory: string): string | undefined {
+  if (packageNameByDirectory.has(directory)) {
+    return packageNameByDirectory.get(directory);
+  }
+  const parent = path.dirname(directory);
+  const name =
+    packageNameIn(directory) ?? (parent === directory ? undefined : packageNameAbove(parent));
+  packageNameByDirectory.set(directory, name);
+  return name;
+}
+
+/** The `name` in the directory's package.json. Some packages nest unnamed ones in subfolders. */
+function packageNameIn(directory: string): string | undefined {
+  try {
+    const manifest: unknown = JSON.parse(
+      readFileSync(path.join(directory, "package.json"), "utf8"),
+    );
+    return typeof manifest === "object" &&
+      manifest != undefined &&
+      "name" in manifest &&
+      typeof manifest.name === "string" &&
+      manifest.name !== ""
+      ? manifest.name
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function realPath(file: string): string {
@@ -137,13 +170,6 @@ function realPath(file: string): string {
   } catch {
     return path.resolve(file);
   }
-}
-
-/** `node_modules/<package path>` for a file in a package, from its last `node_modules` folder */
-function packageEntry(file: string): string | undefined {
-  const normalized = file.split(path.sep).join("/");
-  const index = normalized.lastIndexOf("/node_modules/");
-  return index === -1 ? undefined : normalized.slice(index + 1);
 }
 
 function displayPath(rootContext: string, file: string): string {
