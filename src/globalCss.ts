@@ -41,16 +41,10 @@ const ICSS_BLOCK = /^:(?:export|import\()/i;
 // whose selector list contains one, so the rule can't restyle anything.
 const DROPPED_PSEUDOS = /^::?-ms-/i;
 
-// Hooks on the Foxglove app's own elements, or that UI libraries put on the page's `<html>`
-// element. A selector that relies on one of them matches app elements, so it isn't scoped.
+// Hooks on the Foxglove app's own elements. A selector that relies on one of them matches app
+// elements, so it isn't scoped.
 const APP_IDS = new Set(["root", "splash-screen"]);
-const APP_ATTRIBUTES = new Set([
-  "data-color-mode",
-  "data-joy-color-scheme",
-  "data-mui-color-scheme",
-  "data-testid",
-  "data-theme",
-]);
+const APP_ATTRIBUTES = new Set(["data-color-mode", "data-testid"]);
 // MUI's global class names, such as `MuiButton-root` and `Mui-disabled`
 const APP_CLASS_PREFIX = "Mui";
 

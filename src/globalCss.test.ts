@@ -35,7 +35,6 @@ describe("findGlobalSelectors", () => {
     "#root",
     "#root > div",
     "[data-color-mode=dark]",
-    "[data-theme] *",
     ".MuiButton-root",
     ".Mui-disabled",
     "[class] *",
@@ -61,6 +60,7 @@ describe("findGlobalSelectors", () => {
     ".my-panel:has(> img)",
     '[id="my-panel"] p',
     "ag-grid",
+    '.markdown-body, [data-theme="dark"]',
     "::-ms-clear",
     "body, ::-ms-clear",
   ])("allows %s", (selector) => {
