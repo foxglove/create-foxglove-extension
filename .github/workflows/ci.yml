@@ -89,3 +89,21 @@ jobs:
       - name: package generated extension
         working-directory: sample
         run: npm run package
+
+      # confirm that the build accepts scoped CSS and rejects CSS that would restyle the Foxglove app
+      - name: check global CSS
+        working-directory: sample
+        shell: bash
+        run: |
+          npm install --save-dev style-loader css-loader
+          echo '.my-panel button { margin: 0; }' > src/global.css
+          echo 'import "./global.css";' >> src/index.ts
+          npm run build
+          echo 'body { margin: 0; }' > src/global.css
+          if npm run build > build.log 2>&1; then
+            cat build.log
+            echo "expected the build to reject src/global.css"
+            exit 1
+          fi
+          cat build.log
+          grep "src/global.css:1:1  body" build.log
