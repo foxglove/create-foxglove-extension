@@ -1,7 +1,8 @@
-import { existsSync } from "fs";
+import { existsSync, realpathSync } from "fs";
 import * as path from "path";
 import webpack from "webpack";
 
+import { addGlobalStyleChecks } from "./globalStyleChecks";
 import { info } from "./log";
 import buildWebpackConfig from "./webpackConfigExtension";
 
@@ -20,7 +21,10 @@ function objectIsWebpackConfig(
 export async function buildCommand(options: BuildOptions = {}): Promise<void> {
   const env =
     options.mode ?? (process.env.NODE_ENV === "production" ? "production" : "development");
-  const extensionPath = path.resolve((options.cwd ?? process.cwd()).replace(/"$/, ""));
+  // The real path keeps file names in error messages short when the path goes through a symlink.
+  const extensionPath = realpathSync(
+    path.resolve((options.cwd ?? process.cwd()).replace(/"$/, "")),
+  );
   const entryPoint = options.entryPoint ?? "./src/index.ts";
   const configPath = path.join(extensionPath, "config.ts");
 
@@ -32,6 +36,9 @@ export async function buildCommand(options: BuildOptions = {}): Promise<void> {
       webpackConfig = config.webpack(webpackConfig);
     }
   }
+  // Extensions run in the Foxglove app's document. Fail the build on styles that would restyle the
+  // app, including in rules that config.ts adds or changes.
+  webpackConfig = addGlobalStyleChecks(webpackConfig);
   const compiler = webpack(webpackConfig);
 
   await new Promise<void>((resolve, reject) => {

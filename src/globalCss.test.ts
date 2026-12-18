@@ -1,3 +1,5 @@
+import postcss, { type Root } from "postcss";
+
 import { findGlobalSelectors, formatGlobalCssError } from "./globalCss";
 
 function globalSelectors(css: string): string[] {
@@ -26,6 +28,18 @@ describe("findGlobalSelectors", () => {
     ".my-panel :root",
     ":global(body)",
     ":global button",
+    ":has(.my-panel) p",
+    "div:has(> .my-panel)",
+    ":is(body).my-panel",
+    "&.my-panel",
+    "#root",
+    "#root > div",
+    "[data-color-mode=dark]",
+    "[data-theme] *",
+    ".MuiButton-root",
+    ".Mui-disabled",
+    "[class] *",
+    "[id] p",
   ])("reports %s", (selector) => {
     expect(globalSelectors(`${selector} { color: red; }`)).toEqual([selector]);
   });
@@ -44,6 +58,11 @@ describe("findGlobalSelectors", () => {
     ":where(.my-panel) *",
     ":host",
     ":global(.my-panel) button",
+    ".my-panel:has(> img)",
+    '[id="my-panel"] p',
+    "ag-grid",
+    "::-ms-clear",
+    "body, ::-ms-clear",
   ])("allows %s", (selector) => {
     expect(globalSelectors(`${selector} { color: red; }`)).toEqual([]);
   });
@@ -63,7 +82,76 @@ describe("findGlobalSelectors", () => {
 
   it("reports custom property rules that also restyle elements", () => {
     expect(globalSelectors(":root { --accent: red; color: var(--accent); }")).toEqual([":root"]);
-    expect(globalSelectors("body { --accent: red; & p { color: red; } }")).toEqual(["body"]);
+    expect(globalSelectors(":root { --bg: #fff; @media print { color: black; } }")).toEqual([
+      ":root",
+    ]);
+    expect(globalSelectors("body { --accent: red; & p { color: red; } }")).toEqual(["& p"]);
+  });
+
+  it("ignores CSS Modules :export and :import blocks", () => {
+    const css = ':export { accent: #ff0000; }\n:import("./theme.css") { accent: accent; }';
+    expect(globalSelectors(css)).toEqual([]);
+  });
+
+  it("allows custom properties in at-rules nested in a rule", () => {
+    const css = ":root { --bg: #fff; @media (prefers-color-scheme: dark) { --bg: #000; } }";
+    expect(globalSelectors(css)).toEqual([]);
+  });
+
+  it("resolves nested selectors against their parent rule", () => {
+    const css = `
+      .my-panel {
+        & p { color: red; }
+        p { color: red; }
+        > button { color: red; }
+        :not(&) { color: red; }
+        div:has(> &) { padding: 0; }
+        @media print { body & { color: black; } }
+      }
+    `;
+    expect(globalSelectors(css)).toEqual([":not(&)", "div:has(> &)"]);
+  });
+
+  it("checks the root of @scope", () => {
+    const css = `
+      @scope (body) { button { all: unset; } }
+      @scope (.my-panel) { p { color: red; } }
+      @scope (.my-panel) to (.content) { p { color: red; } }
+      @scope { p { color: red; } }
+    `;
+    expect(globalSelectors(css)).toEqual(["@scope (body)"]);
+  });
+
+  it("reports rules whose selector it can't parse", () => {
+    expect(globalSelectors("body, :where(p, !!) { margin: 0; }")).toEqual(["body, :where(p, !!)"]);
+  });
+
+  it("reports each selector once, at its own position, on one line", () => {
+    expect(findGlobalSelectors("button,\n  input, body, body,\nhtml\n  p { margin: 0; }")).toEqual([
+      { selector: "button", line: 1, column: 1 },
+      { selector: "input", line: 2, column: 3 },
+      { selector: "body", line: 2, column: 10 },
+      { selector: "html p", line: 3, column: 1 },
+    ]);
+  });
+
+  it("reports original locations through a source map", () => {
+    const original = ".my-panel { color: red; }\n\nbody { margin: 0; }\n";
+    const result = postcss([
+      (root: Root) => {
+        root.prepend(postcss.rule({ selector: ".generated", nodes: [] }));
+      },
+    ]).process(original, {
+      from: "/project/src/styles.css",
+      to: "/project/src/styles.css",
+      map: { inline: false, annotation: false },
+    });
+    expect(
+      findGlobalSelectors(result.css, {
+        from: "/project/src/styles.css",
+        map: result.map.toJSON(),
+      }),
+    ).toEqual([{ selector: "body", file: "/project/src/styles.css", line: 3, column: 1 }]);
   });
 
   it("checks rules inside @media, @supports and @layer", () => {
@@ -102,5 +190,16 @@ describe("formatGlobalCssError", () => {
     expect(message).toContain("src/styles.css:3:1  body");
     expect(message).toContain("src/styles.css:7:1  *");
     expect(message).toContain("#styling-your-extension");
+  });
+
+  it("lists at most 20 selectors", () => {
+    const found = Array.from({ length: 25 }, (_, index) => ({
+      selector: `h${index}`,
+      line: index,
+    }));
+    const message = formatGlobalCssError("src/styles.css", found);
+    expect(message).toContain("src/styles.css:19:1  h19");
+    expect(message).not.toContain("h20");
+    expect(message).toContain("...and 5 more");
   });
 });

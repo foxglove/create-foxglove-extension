@@ -1,6 +1,6 @@
-import { mkdir, symlink, writeFile } from "fs/promises";
+import { mkdir, readFile, symlink, writeFile } from "fs/promises";
 import * as path from "path";
-import { dirSync, setGracefulCleanup } from "tmp";
+import { dirSync, type DirResult } from "tmp";
 
 import { buildCommand } from "./build";
 
@@ -13,24 +13,33 @@ jest.mock("./log.ts", () => ({
   }),
 }));
 
-beforeAll(() => {
-  setGracefulCleanup();
+const tempDirs: DirResult[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    dir.removeCallback();
+  }
 });
 
-// The build resolves these loaders from the extension's node_modules, as it does for a real
-// extension. Extensions that import CSS install style-loader and css-loader themselves.
-const LOADERS = ["css-loader", "style-loader", "ts-loader"];
+// The build resolves these from the extension's node_modules, as it does for a real extension.
+// Extensions that import CSS install style-loader and css-loader themselves.
+const LINKED_PACKAGES = ["css-loader", "style-loader", "ts-loader", "typescript"];
 
+// Like the template's, it includes only src, so config.ts isn't type-checked.
 const TSCONFIG = JSON.stringify({
+  include: ["src"],
   compilerOptions: { module: "esnext", moduleResolution: "bundler", target: "es2020" },
 });
 
-async function buildExtension(files: Record<string, string>): Promise<void> {
-  const dir = dirSync({ unsafeCleanup: true }).name;
+/** Builds an extension made of `files` and returns its directory */
+async function buildExtension(files: Record<string, string>): Promise<string> {
+  const tempDir = dirSync({ unsafeCleanup: true });
+  tempDirs.push(tempDir);
+  const dir = tempDir.name;
   await mkdir(path.join(dir, "node_modules"));
-  for (const loader of LOADERS) {
-    const target = path.dirname(require.resolve(`${loader}/package.json`));
-    await symlink(target, path.join(dir, "node_modules", loader), "junction");
+  for (const name of LINKED_PACKAGES) {
+    const target = path.dirname(require.resolve(`${name}/package.json`));
+    await symlink(target, path.join(dir, "node_modules", name), "junction");
   }
   for (const [name, contents] of Object.entries({ "tsconfig.json": TSCONFIG, ...files })) {
     const file = path.join(dir, name);
@@ -38,6 +47,7 @@ async function buildExtension(files: Record<string, string>): Promise<void> {
     await writeFile(file, contents);
   }
   await buildCommand({ cwd: dir, mode: "development" });
+  return dir;
 }
 
 function fakePackage(name: string, index: string): Record<string, string> {
@@ -55,7 +65,7 @@ describe("buildCommand global style checks", () => {
         "src/styles.css":
           ".my-panel button { color: red; }\nhtml.dark .my-panel { color: white; }\n",
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBeDefined();
   });
 
   it("fails on global CSS in the extension's own files", async () => {
@@ -102,11 +112,78 @@ describe("buildCommand global style checks", () => {
       ...fakePackage("styled-components", "export function createGlobalStyle() {}"),
     });
     await expect(build).rejects.toThrow(
-      'src/index.ts imports CssBaseline from "@mui/material/CssBaseline"',
+      'src/index.ts:1:8 imports CssBaseline from "@mui/material/CssBaseline"',
     );
     await expect(build).rejects.toThrow(
-      'src/index.ts imports createGlobalStyle from "styled-components"',
+      'src/index.ts:2:10 imports createGlobalStyle from "styled-components"',
     );
+  });
+
+  it("fails on global style imports when TypeScript emits CommonJS", async () => {
+    await expect(
+      buildExtension({
+        "tsconfig.json": JSON.stringify({
+          include: ["src"],
+          compilerOptions: { module: "commonjs", target: "es2020" },
+        }),
+        "src/index.ts":
+          'import { CssBaseline } from "@mui/material";\nexport const b = CssBaseline;\n',
+        ...fakePackage("@mui/material", "exports.CssBaseline = function CssBaseline() {};"),
+      }),
+    ).rejects.toThrow('src/index.ts:1:10 imports CssBaseline from "@mui/material"');
+  });
+
+  it("checks a CSS rule that config.ts replaces, and keeps its string loader names", async () => {
+    // config.ts finds the default rule by its "css-loader" entry, as published extensions do.
+    const configTs = `
+      module.exports = {
+        webpack: (config: any) => {
+          config.module.rules = config.module.rules.filter(
+            (rule: any) => !rule?.use?.includes?.("css-loader"),
+          );
+          config.module.rules.push({ test: /\\.css$/i, use: ["style-loader", "css-loader"] });
+          return config;
+        },
+      };
+    `;
+    const files = { "config.ts": configTs, "src/index.ts": 'import "./styles.css";\n' };
+    await expect(
+      buildExtension({ ...files, "src/styles.css": ".my-panel { color: red; }\n" }),
+    ).resolves.toBeDefined();
+    await expect(
+      buildExtension({ ...files, "src/styles.css": "body { margin: 0; }\n" }),
+    ).rejects.toThrow(/src\/styles\.css:1:1 {2}body/);
+  });
+
+  it("keeps running a config's loaders on @imported files", async () => {
+    // mark-loader appends a custom property named after each file it processes.
+    const configTs = `
+      const path = require("path");
+      module.exports = {
+        webpack: (config: any) => {
+          const rule = config.module.rules.find((r: any) => String(r.test) === String(/\\.css$/i));
+          rule.use[1] = { loader: "css-loader", options: { importLoaders: 1 } };
+          rule.use.push(path.join(__dirname, "mark-loader.js"));
+          return config;
+        },
+      };
+    `;
+    const markLoader = `
+      module.exports = function (source) {
+        const name = require("path").basename(this.resourcePath).replace(/\\W/g, "-");
+        return source + "\\n.my-panel { --from-" + name + ": 1; }\\n";
+      };
+    `;
+    const dir = await buildExtension({
+      "config.ts": configTs,
+      "mark-loader.js": markLoader,
+      "src/index.ts": 'import "./styles.css";\n',
+      "src/styles.css": '@import "./theme.css";\n.my-panel { color: red; }\n',
+      "src/theme.css": ".my-panel { color: blue; }\n",
+    });
+    const bundle = await readFile(path.join(dir, "dist", "extension.js"), "utf8");
+    expect(bundle).toContain("--from-styles-css");
+    expect(bundle).toContain("--from-theme-css");
   });
 
   it("doesn't check global style imports inside packages", async () => {
@@ -119,6 +196,6 @@ describe("buildCommand global style checks", () => {
         ),
         ...fakePackage("@emotion/react", "export function Global() {}"),
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBeDefined();
   });
 });

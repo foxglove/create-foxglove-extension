@@ -90,14 +90,16 @@ jobs:
         working-directory: sample
         run: npm run package
 
-      # confirm that the build rejects CSS that would restyle the Foxglove app
-      - name: reject global CSS
+      # confirm that the build accepts scoped CSS and rejects CSS that would restyle the Foxglove app
+      - name: check global CSS
         working-directory: sample
         shell: bash
         run: |
           npm install --save-dev style-loader css-loader
-          echo 'body { margin: 0; }' > src/global.css
+          echo '.my-panel button { margin: 0; }' > src/global.css
           echo 'import "./global.css";' >> src/index.ts
+          npm run build
+          echo 'body { margin: 0; }' > src/global.css
           if npm run build > build.log 2>&1; then
             cat build.log
             echo "expected the build to reject src/global.css"

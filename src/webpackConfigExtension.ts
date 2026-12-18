@@ -1,8 +1,6 @@
 import * as path from "path";
 import type { Configuration } from "webpack";
 
-import { GlobalStyleImportsPlugin } from "./GlobalStyleImportsPlugin";
-
 export default (
   extensionPath: string,
   entryPoint: string,
@@ -35,9 +33,6 @@ export default (
     externals: {
       "@foxglove/extension": "@foxglove/extension",
     },
-    // Extensions run in the Foxglove app's document. Fail the build on styles that would restyle
-    // the app. globalCssLoader below checks CSS files.
-    plugins: [new GlobalStyleImportsPlugin()],
     resolve: {
       extensions: [".js", ".ts", ".jsx", ".tsx"],
       // The spirit of our fallback configuration is to do the expected thing when encountering a
@@ -81,12 +76,7 @@ export default (
         },
         {
           test: /\.css$/i,
-          use: [
-            "style-loader",
-            // importLoaders: 1 runs the global CSS check on files pulled in with `@import` too.
-            { loader: "css-loader", options: { importLoaders: 1 } },
-            require.resolve("./globalCssLoader"),
-          ],
+          use: ["style-loader", "css-loader"],
         },
         {
           test: /\.wasm$/i,
