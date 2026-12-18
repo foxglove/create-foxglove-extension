@@ -21,6 +21,9 @@ describe("findGlobalStyleImports", () => {
     ["styled-components", "createGlobalStyle"],
     ["@chakra-ui/react", "CSSReset"],
     ["@chakra-ui/react", "GlobalStyle"],
+    ["@chakra-ui/css-reset", "CSSReset"],
+    ["@mui/styled-engine-sc", "GlobalStyles"],
+    ["@emotion/core", "Global"],
   ])("reports %s %s", (moduleName, exportName) => {
     expect(imports(`import { ${exportName} } from "${moduleName}";`)).toEqual([
       `${moduleName}#${exportName}`,
@@ -34,6 +37,9 @@ describe("findGlobalStyleImports", () => {
     "@mui/joy/GlobalStyles",
     "@mui/system/GlobalStyles",
     "@mui/styled-engine/GlobalStyles",
+    "@mui/material/node/CssBaseline",
+    "@mui/material/esm/CssBaseline/index.js",
+    "@mui/material/CssBaseline/CssBaseline",
   ])("reports the default import of %s", (moduleName) => {
     expect(imports(`import Component from "${moduleName}";`)).toEqual([`${moduleName}#default`]);
   });
@@ -47,6 +53,8 @@ describe("findGlobalStyleImports", () => {
       const injectGlobal = require("@emotion/css").injectGlobal;
       const emotion = require("@emotion/react");
       const Lazy = import("@mui/joy/CssBaseline");
+      import Reset = require("@mui/material/CssBaseline");
+      const { GlobalStyles: Styles } = await import("@mui/system");
       export const parts = [Baseline, <Mui.CssBaseline />, emotion.Global, Lazy, createGlobalStyle];
     `;
     expect(imports(source)).toEqual([
@@ -55,6 +63,8 @@ describe("findGlobalStyleImports", () => {
       "styled-components#createGlobalStyle",
       "@emotion/css#injectGlobal",
       "@mui/joy/CssBaseline#default",
+      "@mui/material/CssBaseline#default",
+      "@mui/system#GlobalStyles",
       "@mui/material#CssBaseline",
       "@emotion/react#Global",
     ]);
@@ -62,14 +72,20 @@ describe("findGlobalStyleImports", () => {
 
   it("ignores type-only imports, other exports and whole-module re-exports", () => {
     const source = `
-      import type { CssBaselineProps } from "@mui/material";
-      import { type GlobalStylesProps, Button, ScopedCssBaseline } from "@mui/material";
+      import type { CssBaseline } from "@mui/material";
+      import { type GlobalStyles, Button, ScopedCssBaseline } from "@mui/material";
+      export type { Global } from "@emotion/react";
       import * as Mui from "@mui/material";
       export * from "@mui/material";
-      export type { GlobalProps } from "@emotion/react";
       export const parts = [Button, ScopedCssBaseline, Mui.Button];
     `;
     expect(imports(source)).toEqual([]);
+  });
+
+  it("reports a default import read through require once", () => {
+    expect(imports('const { default: Reset } = require("@mui/material/CssBaseline");')).toEqual([
+      "@mui/material/CssBaseline#default",
+    ]);
   });
 
   it("reads JavaScript files", () => {

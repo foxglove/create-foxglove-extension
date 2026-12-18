@@ -19,6 +19,18 @@ export const NO_ALLOWED_GLOBAL_STYLES: AllowGlobalStyles = { files: [], imports:
 /** Starts the warning for each allowed global style, which the build prints even when it succeeds */
 export const ALLOWED_GLOBAL_STYLE_WARNING = "Allowed by allowGlobalStyles in config.ts:";
 
+/** The warning, printed even when the build succeeds, for a build that couldn't check imports */
+export const IMPORT_CHECK_SKIPPED_WARNING =
+  "Skipped the check for global style imports, such as MUI's CssBaseline, because the " +
+  "extension's typescript package is missing or has no compiler API (TypeScript 7 and later). " +
+  "CSS files were still checked.";
+
+/** Warnings that the build prints even when it succeeds */
+export const PRINTED_WARNINGS: readonly string[] = [
+  ALLOWED_GLOBAL_STYLE_WARNING,
+  IMPORT_CHECK_SKIPPED_WARNING,
+];
+
 const USAGE =
   'allowGlobalStyles in config.ts must look like { files: ["node_modules/x/x.css"], ' +
   'imports: [{ name: "GlobalStyles", from: "@mui/material" }] }';
@@ -28,7 +40,10 @@ export function parseAllowGlobalStyles(value: unknown): AllowGlobalStyles {
   if (value == undefined) {
     return NO_ALLOWED_GLOBAL_STYLES;
   }
-  if (typeof value !== "object") {
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(USAGE);
+  }
+  if (Object.keys(value).some((key) => key !== "files" && key !== "imports")) {
     throw new Error(USAGE);
   }
   const files: unknown = "files" in value ? value.files : [];

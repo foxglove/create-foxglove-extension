@@ -3,9 +3,9 @@ import * as path from "path";
 import webpack from "webpack";
 
 import {
-  ALLOWED_GLOBAL_STYLE_WARNING,
   NO_ALLOWED_GLOBAL_STYLES,
   parseAllowGlobalStyles,
+  PRINTED_WARNINGS,
 } from "./globalStyleAllowlist";
 import { addGlobalStyleChecks } from "./globalStyleChecks";
 import { info } from "./log";
@@ -33,59 +33,95 @@ export async function buildCommand(options: BuildOptions = {}): Promise<void> {
   const entryPoint = options.entryPoint ?? "./src/index.ts";
   const configPath = path.join(extensionPath, "config.ts");
 
-  let webpackConfig = buildWebpackConfig(extensionPath, entryPoint, env);
+  let webpackConfig: unknown = buildWebpackConfig(extensionPath, entryPoint, env);
   let allowGlobalStyles = NO_ALLOWED_GLOBAL_STYLES;
   if (existsSync(configPath)) {
     info(`Using config file at ${configPath}`);
     const config: unknown = await import(configPath);
     if (objectIsWebpackConfig(config)) {
-      webpackConfig = config.webpack(webpackConfig);
+      webpackConfig = config.webpack(webpackConfig as webpack.Configuration);
     }
     if (typeof config === "object" && config != undefined && "allowGlobalStyles" in config) {
       allowGlobalStyles = parseAllowGlobalStyles(config.allowGlobalStyles);
     }
   }
+  if (typeof webpackConfig !== "object" || webpackConfig == undefined) {
+    throw new Error("The webpack function in config.ts must return the webpack configuration");
+  }
   // Extensions run in the Foxglove app's document. Fail the build on styles that would restyle the
   // app, including in rules that config.ts adds or changes.
-  webpackConfig = addGlobalStyleChecks(webpackConfig, allowGlobalStyles);
-  const compiler = webpack(webpackConfig);
+  const configs = (
+    Array.isArray(webpackConfig) ? webpackConfig : [webpackConfig]
+  ) as webpack.Configuration[];
+  const checkedConfigs = configs.map((config) => addGlobalStyleChecks(config, allowGlobalStyles));
 
-  await new Promise<void>((resolve, reject) => {
-    info("Building...");
-    compiler.run((err, result) => {
-      compiler.close(() => {
+  info("Building...");
+  const stats = await runWebpack(checkedConfigs);
+  // Child compilations, such as worker-loader's, report their problems on their own compilation.
+  const compilations = stats.flatMap((result) => withChildren(result.compilation));
+  if (stats.some((result) => result.hasErrors())) {
+    throw new Error(`build failed: ${getErrorOutput(compilations)}`);
+  }
+  const printed = new Set<string>();
+  for (const warning of compilations.flatMap((compilation) => compilation.getWarnings())) {
+    for (const marker of PRINTED_WARNINGS) {
+      const start = warning.message.indexOf(marker);
+      const message = start === -1 ? undefined : warning.message.slice(start);
+      if (message != undefined && !printed.has(message)) {
+        printed.add(message);
+        info(message);
+      }
+    }
+  }
+  info("Build complete");
+}
+
+async function runWebpack(configs: webpack.Configuration[]): Promise<webpack.Stats[]> {
+  return await new Promise<webpack.Stats[]>((resolve, reject) => {
+    const done = (
+      err: Error | null | undefined,
+      result: webpack.Stats | webpack.MultiStats | undefined,
+      close: (callback: () => void) => void,
+    ) => {
+      close(() => {
         if (err) {
           reject(err);
-          return;
-        }
-        if (result == undefined) {
+        } else if (result == undefined) {
           reject(new Error(`build did not produce any output`));
-          return;
+        } else {
+          resolve("stats" in result ? result.stats : [result]);
         }
-        if (result.hasErrors()) {
-          reject(new Error(`build failed: ${getErrorOutput(result.compilation)}`));
-          return;
-        }
-        for (const warning of result.compilation.getWarnings()) {
-          const start = warning.message.indexOf(ALLOWED_GLOBAL_STYLE_WARNING);
-          if (start !== -1) {
-            info(warning.message.slice(start));
-          }
-        }
-        info("Build complete");
-        resolve();
       });
-    });
+    };
+    if (configs.length === 1) {
+      const compiler = webpack(configs[0]!);
+      compiler.run((err, result) => {
+        done(err, result, (callback) => {
+          compiler.close(callback);
+        });
+      });
+    } else {
+      const compiler = webpack(configs);
+      compiler.run((err, result) => {
+        done(err, result, (callback) => {
+          compiler.close(callback);
+        });
+      });
+    }
   });
 }
 
-function getErrorOutput(compilation: webpack.Compilation): string {
-  const warnings = compilation
-    .getWarnings()
+function withChildren(compilation: webpack.Compilation): webpack.Compilation[] {
+  return [compilation, ...compilation.children.flatMap(withChildren)];
+}
+
+function getErrorOutput(compilations: readonly webpack.Compilation[]): string {
+  const warnings = compilations
+    .flatMap((compilation) => compilation.getWarnings())
     .map((warning) => warning.message)
     .join("\n");
-  const errors = compilation
-    .getErrors()
+  const errors = compilations
+    .flatMap((compilation) => compilation.getErrors())
     .map((error) => error.message)
     .join("\n");
   let output = "";

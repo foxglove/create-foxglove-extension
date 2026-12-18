@@ -95,7 +95,9 @@ Every rule must select elements through a class, an id or a `data-` attribute. R
 including files from packages, files pulled in with `@import`, and stylesheets that a rule in
 `config.ts` processes, such as Sass. Rules that only set custom properties, such as
 `:root { --my-panel-accent: red; }`, are allowed. Custom properties are shared with the app, so
-give yours a prefix that is unique to your extension.
+give yours a prefix that is unique to your extension. Stylesheets that css-loader exports to your
+code instead of adding to the page, with `exportType: "string"` or `"css-style-sheet"`, aren't
+checked, because your code decides where they go, such as into a shadow root.
 
 Hooks that the Foxglove app itself uses don't count as scoping, such as `#root`, MUI's `Mui`
 classes and `[data-color-mode]`. The check can't tell your other class names from the app's, so a
@@ -155,13 +157,19 @@ The build also rejects these imports in your extension's own source files, inclu
 | `Global` from `@emotion/react`                                                         | `css` or `styled`                                                                                 |
 | `injectGlobal` from `@emotion/css`                                                     | `css`                                                                                             |
 | `createGlobalStyle` from `styled-components`                                           | `styled`                                                                                          |
-| `CSSReset` or `GlobalStyle` from `@chakra-ui/react`                                    | Leave them out and pass `resetCSS={false}` and `disableGlobalStyle` to `ChakraProvider`           |
+| `CSSReset` or `GlobalStyle` from `@chakra-ui/react` (Chakra UI 2)                      | Leave them out and pass `resetCSS={false}` and `disableGlobalStyle` to `ChakraProvider`           |
 
 Some UI libraries add global styles from a provider component, and the build can't detect those.
-For example, Chakra UI 2's `ChakraProvider` adds a reset and page styles unless you pass
-`resetCSS={false}` and `disableGlobalStyle`. Even with both, it sets `color-scheme` and
-`data-theme` on the page's `<html>` element and adds a class to `<body>`, which can change the
-app's scrollbars and form controls. Check your UI library's provider for options like these.
+Check your UI library's provider for options that turn them off. For example:
+
+- Chakra UI 2's `ChakraProvider` adds a reset and page styles unless you pass `resetCSS={false}`
+  and `disableGlobalStyle`. Even with both, it sets `color-scheme` and `data-theme` on the page's
+  `<html>` element and adds a class to `<body>`, which can change the app's scrollbars and form
+  controls.
+- Chakra UI 3's `ChakraProvider` adds a reset and page styles from the system you pass it,
+  including rules on `html` and `*`.
+- MUI's `ThemeProvider` with `cssVariables` sets `color-scheme` on `:root`. Pass
+  `cssVariables: { rootSelector: ".my-panel" }` to `createTheme` to keep it on your panel.
 
 Styles that your code sets at run time, such as on `document.body`, reach the app as well. Set
 them on your panel's own elements instead.
@@ -176,7 +184,8 @@ so only allow styles that you have checked don't change it.
 ```typescript
 module.exports = {
   allowGlobalStyles: {
-    // Stylesheets, as paths relative to your extension's directory, as the build error prints them
+    // Stylesheets, as the build error suggests them: a path relative to your extension's
+    // directory, such as "node_modules/katex/dist/katex.css", or a package path
     files: ["node_modules/katex/dist/katex.css"],
     // Imports, by the name and module that the build error prints
     imports: [{ name: "GlobalStyles", from: "@mui/material" }],

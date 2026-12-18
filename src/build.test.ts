@@ -32,13 +32,28 @@ const TSCONFIG = JSON.stringify({
   compilerOptions: { module: "esnext", moduleResolution: "bundler", target: "es2020" },
 });
 
+type BuildExtensionOptions = {
+  readonly entryPoint?: string;
+  /** Runs after the files are written, before the build */
+  readonly beforeBuild?: (dir: string) => Promise<void>;
+  /** Whether the extension has TypeScript installed */
+  readonly linkTypeScript?: boolean;
+};
+
+// Lets TypeScript import a stylesheet's exports, as an extension that uses them declares.
+const CSS_MODULE_TYPES =
+  'declare module "*.css" {\n  const value: unknown;\n  export default value;\n}\n';
+
 /** Builds an extension made of `files` and returns its directory */
-async function buildExtension(files: Record<string, string>): Promise<string> {
+async function buildExtension(
+  files: Record<string, string>,
+  { entryPoint, linkTypeScript = true, beforeBuild }: BuildExtensionOptions = {},
+): Promise<string> {
   const tempDir = dirSync({ unsafeCleanup: true });
   tempDirs.push(tempDir);
   const dir = tempDir.name;
   await mkdir(path.join(dir, "node_modules"));
-  for (const name of LINKED_PACKAGES) {
+  for (const name of LINKED_PACKAGES.filter((pkg) => linkTypeScript || pkg !== "typescript")) {
     const target = path.dirname(require.resolve(`${name}/package.json`));
     await symlink(target, path.join(dir, "node_modules", name), "junction");
   }
@@ -47,7 +62,8 @@ async function buildExtension(files: Record<string, string>): Promise<string> {
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, contents);
   }
-  await buildCommand({ cwd: dir, mode: "development" });
+  await beforeBuild?.(dir);
+  await buildCommand({ cwd: dir, mode: "development", entryPoint });
   return dir;
 }
 
@@ -111,7 +127,7 @@ describe("buildCommand global style checks", () => {
       ...fakePackage("styled-components", "export function createGlobalStyle() {}"),
     };
     await expect(buildExtension(files)).rejects.toThrow(
-      'add "node_modules/fake-reset/reset.css" to allowGlobalStyles.files in config.ts',
+      'allow it by adding "node_modules/fake-reset/reset.css" to allowGlobalStyles.files',
     );
 
     const configTs = `
@@ -132,13 +148,150 @@ describe("buildCommand global style checks", () => {
     );
   });
 
-  it("rejects a malformed allowGlobalStyles", async () => {
+  it("suggests and accepts a stable allow entry for a package that pnpm links", async () => {
+    const files = {
+      "src/index.ts": 'import "fake-reset/reset.css";\n',
+      "node_modules/.pnpm/fake-reset@1.0.0/node_modules/fake-reset/package.json": JSON.stringify({
+        name: "fake-reset",
+      }),
+      "node_modules/.pnpm/fake-reset@1.0.0/node_modules/fake-reset/reset.css":
+        "button { all: unset; }\n",
+    };
+    const link = async (dir: string) => {
+      await symlink(
+        path.join(dir, "node_modules/.pnpm/fake-reset@1.0.0/node_modules/fake-reset"),
+        path.join(dir, "node_modules/fake-reset"),
+        "junction",
+      );
+    };
+    await expect(buildExtension(files, { beforeBuild: link })).rejects.toThrow(
+      'allow it by adding "node_modules/fake-reset/reset.css" to allowGlobalStyles.files',
+    );
+    for (const entry of ["node_modules/fake-reset/reset.css", "fake-reset/reset.css"]) {
+      const configTs = `module.exports = { allowGlobalStyles: { files: ["${entry}"] } };`;
+      await expect(
+        buildExtension({ ...files, "config.ts": configTs }, { beforeBuild: link }),
+      ).resolves.toBeDefined();
+    }
+  });
+
+  it("doesn't check CSS that css-loader exports as a string, such as for a shadow root", async () => {
+    const configTs = `
+      module.exports = {
+        webpack: (config: any) => {
+          config.module.rules[2].exclude = /\\.shadow\\.css$/;
+          config.module.rules.push({
+            test: /\\.shadow\\.css$/,
+            use: [{ loader: "css-loader", options: { exportType: "string" } }],
+          });
+          return config;
+        },
+      };
+    `;
     await expect(
       buildExtension({
-        "config.ts": 'module.exports = { allowGlobalStyles: { files: "src/styles.css" } };',
+        "config.ts": configTs,
+        "src/index.ts": 'import css from "./panel.shadow.css";\nexport const styles = css;\n',
+        "src/css.d.ts": CSS_MODULE_TYPES,
+        "src/panel.shadow.css": "button { color: red; }\n",
+      }),
+    ).resolves.toBeDefined();
+  });
+
+  it("keeps css-loader options given as a query on the loader", async () => {
+    const configTs = `
+      module.exports = {
+        webpack: (config: any) => {
+          config.module.rules[2].use = [
+            "style-loader",
+            'css-loader?{"modules":{"localIdentName":"QQ_[local]"}}',
+          ];
+          return config;
+        },
+      };
+    `;
+    const dir = await buildExtension({
+      "config.ts": configTs,
+      "src/index.ts": 'import styles from "./panel.css";\nexport const s = styles;\n',
+      "src/css.d.ts": CSS_MODULE_TYPES,
+      "src/panel.css": ".panel { color: red; }\n",
+    });
+    const bundle = await readFile(path.join(dir, "dist", "extension.js"), "utf8");
+    expect(bundle).toContain("QQ_panel");
+  });
+
+  it("checks every configuration when config.ts returns several", async () => {
+    const configTs = `
+      module.exports = {
+        webpack: (config: any) => [
+          config,
+          { ...config, output: { ...config.output, filename: "second.js", clean: false } },
+        ],
+      };
+    `;
+    await expect(
+      buildExtension({
+        "config.ts": configTs,
+        "src/index.ts": 'import "./styles.css";\n',
+        "src/styles.css": "body { margin: 0; }\n",
+      }),
+    ).rejects.toThrow(/src\/styles\.css:1:1 {2}body/);
+  });
+
+  it("allows an import only when both its name and module match", async () => {
+    const configTs = `
+      module.exports = {
+        allowGlobalStyles: { imports: [{ name: "createGlobalStyle", from: "@emotion/css" }] },
+      };
+    `;
+    await expect(
+      buildExtension({
+        "config.ts": configTs,
+        "src/index.ts":
+          'import { createGlobalStyle } from "styled-components";\nexport const s = createGlobalStyle;\n',
+        ...fakePackage("styled-components", "export function createGlobalStyle() {}"),
+      }),
+    ).rejects.toThrow('imports createGlobalStyle from "styled-components"');
+  });
+
+  it.each([
+    '{ files: "src/styles.css" }',
+    '{ file: ["src/styles.css"] }',
+    '[{ files: ["src/styles.css"] }]',
+    '{ imports: [{ name: "Global" }] }',
+  ])("rejects a malformed allowGlobalStyles: %s", async (allowGlobalStyles) => {
+    await expect(
+      buildExtension({
+        "config.ts": `module.exports = { allowGlobalStyles: ${allowGlobalStyles} };`,
         "src/index.ts": "export {};\n",
       }),
     ).rejects.toThrow("allowGlobalStyles in config.ts must look like");
+  });
+
+  it("checks JavaScript sources and warns when it can't load TypeScript", async () => {
+    // A JavaScript entry builds without TypeScript, so the import check can't run.
+    jest.mocked(info).mockClear();
+    await expect(
+      buildExtension(
+        {
+          "src/index.js": 'import { Global } from "@emotion/react";\nexport const g = Global;\n',
+          ...fakePackage("@emotion/react", "export function Global() {}"),
+        },
+        { entryPoint: "./src/index.js", linkTypeScript: false },
+      ),
+    ).resolves.toBeDefined();
+    expect(jest.mocked(info).mock.calls.map(([message]) => message)).toContainEqual(
+      expect.stringContaining("Skipped the check for global style imports"),
+    );
+    await expect(
+      buildExtension(
+        {
+          "src/index.js": 'import { Global } from "@emotion/react";\nexport const g = Global;\n',
+          ...fakePackage("@emotion/react", "export function Global() {}"),
+        },
+        { entryPoint: "./src/index.js" },
+      ),
+    ).rejects.toThrow('src/index.js:1:10 imports Global from "@emotion/react"');
   });
 
   it("fails when the extension imports a global style API", async () => {

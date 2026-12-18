@@ -31,6 +31,9 @@ describe("findGlobalSelectors", () => {
     ":has(.my-panel) p",
     "div:has(> .my-panel)",
     ":is(body).my-panel",
+    '[class*="my-"] p',
+    '[class="my-panel" i] p',
+    ".mosaic-window",
     "&.my-panel",
     "#root",
     "#root > div",
@@ -49,7 +52,6 @@ describe("findGlobalSelectors", () => {
     ".my-panel > *",
     "#my-panel p",
     "[data-panel] p",
-    '[class*="my-"] p',
     "html.dark .my-panel",
     ":root[data-theme=dark] .my-panel",
     "button.my-button",
@@ -117,13 +119,50 @@ describe("findGlobalSelectors", () => {
       @scope (body) { button { all: unset; } }
       @scope (.my-panel) { p { color: red; } }
       @scope (.my-panel) to (.content) { p { color: red; } }
+      @scope (.my-panel:not(.hidden)) { p { color: red; } }
       @scope { p { color: red; } }
+      body { @scope (.my-panel) { color: red; } }
     `;
     expect(globalSelectors(css)).toEqual(["@scope (body)"]);
   });
 
+  it("checks Internet Explorer pseudos inside :is(), where browsers keep the rest", () => {
+    expect(globalSelectors(":is(::-ms-clear, body) { margin: 0; }")).toEqual([
+      ":is(::-ms-clear, body)",
+    ]);
+  });
+
+  it("treats :scope outside @scope as the document root", () => {
+    expect(globalSelectors(":scope.my-panel { color: red; }")).toEqual([":scope.my-panel"]);
+  });
+
+  it("stays fast for deeply nested selector lists", () => {
+    let css = "color: red;";
+    for (let depth = 0; depth < 20; depth++) {
+      css = `.a${depth}, .b${depth} { & + & { ${css} } }`;
+    }
+    const start = Date.now();
+    expect(globalSelectors(css)).toEqual([]);
+    expect(Date.now() - start).toBeLessThan(2000);
+  });
+
+  it("reports only selectors that escape Vue's <style scoped>", () => {
+    const css =
+      "button { color: red; }\n:global(body) { margin: 0; }\n::v-global(p) { color: red; }";
+    expect(findGlobalSelectors(css, { vueScoped: true }).map(({ selector }) => selector)).toEqual([
+      ":global(body)",
+      "::v-global(p)",
+    ]);
+  });
+
   it("reports rules whose selector it can't parse", () => {
     expect(globalSelectors("body, :where(p, !!) { margin: 0; }")).toEqual(["body, :where(p, !!)"]);
+  });
+
+  it("reports positions after comments in a selector list", () => {
+    expect(findGlobalSelectors(".a, /* reset */ body { margin: 0; }")).toEqual([
+      { selector: "body", line: 1, column: 17 },
+    ]);
   });
 
   it("reports each selector once, at its own position, on one line", () => {
@@ -152,6 +191,38 @@ describe("findGlobalSelectors", () => {
         map: result.map.toJSON(),
       }),
     ).toEqual([{ selector: "body", file: "/project/src/styles.css", line: 3, column: 1 }]);
+  });
+
+  it("maps selectors on a rule's later lines from the rule's mapped start", () => {
+    // PostCSS maps only the start of each rule.
+    const original = ".my-panel { color: red; }\nbutton,\ninput { margin: 0; }\n";
+    const result = postcss([
+      (root: Root) => {
+        root.prepend(postcss.rule({ selector: ".generated", nodes: [] }));
+      },
+    ]).process(original, {
+      from: "/project/src/styles.css",
+      to: "/project/src/styles.css",
+      map: { inline: false, annotation: false },
+    });
+    expect(
+      findGlobalSelectors(result.css, {
+        from: "/project/src/styles.css",
+        map: result.map.toJSON(),
+      }),
+    ).toEqual([
+      { selector: "button", file: "/project/src/styles.css", line: 2, column: 1 },
+      { selector: "input", file: "/project/src/styles.css", line: 3, column: 1 },
+    ]);
+  });
+
+  it("reads a PostCSS AST, where each node keeps its own source", () => {
+    const root = postcss.parse(".my-panel { color: red; }\nbody { margin: 0; }", {
+      from: "/project/node_modules/reset/reset.css",
+    });
+    expect(findGlobalSelectors(root)).toEqual([
+      { selector: "body", file: "/project/node_modules/reset/reset.css", line: 2, column: 1 },
+    ]);
   });
 
   it("checks rules inside @media, @supports and @layer", () => {

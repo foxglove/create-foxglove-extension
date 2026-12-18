@@ -1,3 +1,4 @@
+import * as querystring from "querystring";
 import type { Configuration, RuleSetRule, RuleSetUseItem } from "webpack";
 
 import { type AllowGlobalStyles, NO_ALLOWED_GLOBAL_STYLES } from "./globalStyleAllowlist";
@@ -58,49 +59,85 @@ function addCssCheck(rule: RuleSetRule, cssCheck: RuleSetUseItem): void {
       addCssCheck(nested, cssCheck);
     }
   }
-  if (!Array.isArray(rule.use)) {
+  // `loader` and `options` on the rule are shorthand for a one-entry `use` array.
+  if (rule.loader != undefined && rule.use == undefined) {
+    rule.use = [{ loader: rule.loader, options: rule.options }];
+    delete rule.loader;
+    delete rule.options;
+  }
+  // A `use` function picks loaders per file, after this runs, so it can't get the check.
+  if (rule.use == undefined || typeof rule.use === "function") {
     return;
   }
-  const use: UseEntry[] = [...rule.use];
-  if (use.some((item) => loaderOf(item) === GLOBAL_CSS_LOADER)) {
+  const use: UseEntry[] = Array.isArray(rule.use) ? [...rule.use] : [rule.use];
+  if (use.some((item) => loaderOf(item)?.startsWith(GLOBAL_CSS_LOADER) === true)) {
     return;
   }
   const cssIndex = use.findIndex((item) => CSS_LOADER.test(loaderOf(item) ?? ""));
-  const cssLoader = use[cssIndex];
+  const cssLoader = cssIndex === -1 ? undefined : parseLoader(use[cssIndex]);
   if (cssLoader == undefined) {
     return;
   }
-  const withImportLoaders = addImportLoader(cssLoader);
-  if (withImportLoaders == undefined) {
+  // These export the CSS to the extension's code instead of adding it to the page, for example to
+  // put it in a shadow root.
+  if (
+    cssLoader.options.exportType === "string" ||
+    cssLoader.options.exportType === "css-style-sheet"
+  ) {
     return;
   }
-  use.splice(cssIndex, 1, withImportLoaders, cssCheck);
+  const importLoaders = Number(cssLoader.options.importLoaders);
+  use.splice(
+    cssIndex,
+    1,
+    {
+      loader: cssLoader.loader,
+      options: {
+        ...cssLoader.options,
+        importLoaders: (Number.isFinite(importLoaders) ? importLoaders : 0) + 1,
+      },
+    },
+    cssCheck,
+  );
   rule.use = use;
 }
 
-/** css-loader's entry with one more `importLoaders`, or undefined when its options are a string */
-function addImportLoader(item: UseEntry): RuleSetUseItem | undefined {
-  if (typeof item === "string") {
-    return { loader: item, options: { importLoaders: 1 } };
-  }
-  if (typeof item !== "object" || item == undefined) {
+/**
+ * A loader entry's path and options. Options given as a string, or as a query on the loader's
+ * path, are parsed as webpack parses them: JSON when they look like an object, otherwise a query
+ * string.
+ */
+function parseLoader(
+  item: UseEntry,
+): { loader: string; options: Record<string, unknown> } | undefined {
+  const raw = loaderOf(item);
+  if (raw == undefined) {
     return undefined;
   }
-  const options: unknown = item.options;
+  const queryStart = raw.indexOf("?");
+  const loader = queryStart === -1 ? raw : raw.slice(0, queryStart);
+  const entryOptions = typeof item === "object" ? item?.options : undefined;
+  const options: unknown =
+    entryOptions ?? (queryStart === -1 ? undefined : raw.slice(queryStart + 1));
   if (options == undefined) {
-    return { ...item, options: { importLoaders: 1 } };
+    return { loader, options: {} };
   }
-  if (typeof options !== "object") {
-    return undefined;
+  if (typeof options === "string") {
+    try {
+      const parsed: unknown =
+        options.startsWith("{") && options.endsWith("}")
+          ? JSON.parse(options)
+          : querystring.parse(options, "&", "=", { maxKeys: 0 });
+      return isRecord(parsed) ? { loader, options: parsed } : undefined;
+    } catch {
+      return undefined;
+    }
   }
-  const importLoaders = Number((options as { importLoaders?: unknown }).importLoaders);
-  return {
-    ...item,
-    options: {
-      ...(options as Record<string, unknown>),
-      importLoaders: (Number.isFinite(importLoaders) ? importLoaders : 0) + 1,
-    },
-  };
+  return isRecord(options) ? { loader, options } : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value != undefined && !Array.isArray(value);
 }
 
 function loaderOf(item: UseEntry): string | undefined {

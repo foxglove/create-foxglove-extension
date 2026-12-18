@@ -16,9 +16,9 @@ export type GlobalStyleImport = {
 const SCOPED_BASELINE =
   "it resets styles for the whole Foxglove app. Wrap your panel in ScopedCssBaseline instead.";
 const GLOBAL_STYLES =
-  "it adds styles to the whole Foxglove app, even when every selector is scoped. Use styled or " +
-  "sx on your panel's own elements, or move the rules to a CSS file and put each one under a " +
-  "class on your panel's root element.";
+  "its styles apply to the whole Foxglove app, and the build can't check their selectors. Use " +
+  "styled or sx on your panel's own elements, or move the rules to a CSS file and put each one " +
+  "under a class on your panel's root element.";
 const CHAKRA_RESET =
   "it resets styles for the whole Foxglove app. Remove it, and pass resetCSS={false} and " +
   "disableGlobalStyle to ChakraProvider.";
@@ -41,17 +41,55 @@ const GLOBAL_STYLE_EXPORTS: ReadonlyMap<string, Readonly<Record<string, string>>
   ["@mui/system/GlobalStyles", { default: GLOBAL_STYLES }],
   ["@mui/styled-engine", { GlobalStyles: GLOBAL_STYLES }],
   ["@mui/styled-engine/GlobalStyles", { default: GLOBAL_STYLES }],
+  ["@mui/styled-engine-sc", { GlobalStyles: GLOBAL_STYLES }],
+  ["@mui/styled-engine-sc/GlobalStyles", { default: GLOBAL_STYLES }],
   ["@emotion/react", { Global: GLOBAL_STYLES }],
+  ["@emotion/core", { Global: GLOBAL_STYLES }],
   ["@emotion/css", { injectGlobal: GLOBAL_STYLES }],
   ["styled-components", { createGlobalStyle: GLOBAL_STYLES }],
   ["@chakra-ui/react", { CSSReset: CHAKRA_RESET, GlobalStyle: CHAKRA_GLOBAL_STYLE }],
+  ["@chakra-ui/css-reset", { CSSReset: CHAKRA_RESET }],
 ]);
 
-/** The modules {@link findGlobalStyleImports} looks for, for a quick check before parsing */
-export const GLOBAL_STYLE_MODULES: readonly string[] = [...GLOBAL_STYLE_EXPORTS.keys()];
+/** The packages {@link findGlobalStyleImports} looks for, for a quick check before parsing */
+export const GLOBAL_STYLE_PACKAGES: readonly string[] = [
+  ...new Set([...GLOBAL_STYLE_EXPORTS.keys()].map((moduleName) => packageOf(moduleName))),
+];
+
+// Build folders in MUI's packages that hold the same entries, such as
+// `@mui/material/node/CssBaseline`.
+const BUILD_FOLDERS = new Set(["esm", "legacy", "modern", "node"]);
+
+function packageOf(moduleName: string): string {
+  const segments = moduleName.split("/");
+  return segments.slice(0, moduleName.startsWith("@") ? 2 : 1).join("/");
+}
+
+/**
+ * The entry that `moduleName` names, without build folders, `index` files or extensions:
+ * `@mui/material/node/CssBaseline/CssBaseline.js` becomes `@mui/material/CssBaseline`.
+ */
+function entryOf(moduleName: string): string {
+  const packageName = packageOf(moduleName);
+  const rest = moduleName
+    .slice(packageName.length)
+    .split("/")
+    .filter((segment) => segment !== "")
+    .map((segment) => segment.replace(/\.[cm]?js$/, ""));
+  if (rest[0] != undefined && BUILD_FOLDERS.has(rest[0])) {
+    rest.shift();
+  }
+  if (rest[rest.length - 1] === "index") {
+    rest.pop();
+  }
+  if (rest.length === 2 && rest[0] === rest[1]) {
+    rest.pop();
+  }
+  return [packageName, ...rest].join("/");
+}
 
 function reasonFor(moduleName: string, exportName: string): string | undefined {
-  const exports = GLOBAL_STYLE_EXPORTS.get(moduleName);
+  const exports = GLOBAL_STYLE_EXPORTS.get(entryOf(moduleName));
   return exports != undefined && Object.prototype.hasOwnProperty.call(exports, exportName)
     ? exports[exportName]
     : undefined;
@@ -91,7 +129,7 @@ export function findGlobalStyleImports(
       line: position.line + 1,
       column: position.character + 1,
     };
-    const key = `${item.line}:${item.column}:${moduleName}:${exportName}`;
+    const key = `${item.line}:${moduleName}:${exportName}`;
     if (!reported.has(key)) {
       reported.add(key);
       found.push(item);
@@ -118,6 +156,14 @@ export function findGlobalStyleImports(
         }
       }
     } else if (
+      typescript.isImportEqualsDeclaration(node) &&
+      !node.isTypeOnly &&
+      typescript.isExternalModuleReference(node.moduleReference) &&
+      typescript.isStringLiteral(node.moduleReference.expression)
+    ) {
+      add(node.name, node.moduleReference.expression.text, "default");
+      namespaces.set(node.name.text, node.moduleReference.expression.text);
+    } else if (
       typescript.isExportDeclaration(node) &&
       !node.isTypeOnly &&
       node.moduleSpecifier != undefined &&
@@ -136,8 +182,16 @@ export function findGlobalStyleImports(
     } else if (isModuleCall(typescript, node)) {
       const moduleName = node.arguments[0].text;
       add(node, moduleName, "default");
-      const parent = node.parent;
-      if (typescript.isVariableDeclaration(parent) && parent.initializer === node) {
+      // `(await import("..."))` binds or reads the module like `require("...")` does.
+      let value: ts.Node = node;
+      while (
+        typescript.isAwaitExpression(value.parent) ||
+        typescript.isParenthesizedExpression(value.parent)
+      ) {
+        value = value.parent;
+      }
+      const parent = value.parent;
+      if (typescript.isVariableDeclaration(parent) && parent.initializer === value) {
         if (typescript.isIdentifier(parent.name)) {
           namespaces.set(parent.name.text, moduleName);
         } else if (typescript.isObjectBindingPattern(parent.name)) {
@@ -148,7 +202,7 @@ export function findGlobalStyleImports(
             }
           }
         }
-      } else if (typescript.isPropertyAccessExpression(parent) && parent.expression === node) {
+      } else if (typescript.isPropertyAccessExpression(parent) && parent.expression === value) {
         add(parent, moduleName, parent.name.text);
       }
     } else if (
@@ -168,7 +222,9 @@ export function findGlobalStyleImports(
 
 /** The name the build prints for an import, which `allowGlobalStyles.imports` matches */
 export function importedName(item: GlobalStyleImport): string {
-  return item.exportName === "default" ? path.posix.basename(item.moduleName) : item.exportName;
+  return item.exportName === "default"
+    ? path.posix.basename(entryOf(item.moduleName))
+    : item.exportName;
 }
 
 export function formatGlobalStyleImportError(file: string, item: GlobalStyleImport): string {
