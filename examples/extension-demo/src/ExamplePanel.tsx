@@ -9,6 +9,12 @@ type PanelState = {
   topic?: string;
 };
 
+const IMAGE_SCHEMAS = [
+  "sensor_msgs/CompressedImage", // ROS 1
+  "sensor_msgs/msg/CompressedImage", // ROS 2
+  "foxglove.CompressedImage",
+];
+
 // Draws the compressed image data into our canvas.
 async function drawImageOnCanvas(imgData: Uint8Array, canvas: HTMLCanvasElement, format: string) {
   const ctx = canvas.getContext("2d");
@@ -17,7 +23,7 @@ async function drawImageOnCanvas(imgData: Uint8Array, canvas: HTMLCanvasElement,
   }
 
   // Create a bitmap from our raw compressed image data.
-  const blob = new Blob([imgData], { type: `image/${format}` });
+  const blob = new Blob([new Uint8Array(imgData)], { type: `image/${format}` });
   const bitmap = await createImageBitmap(blob);
 
   // Adjust for aspect ratio.
@@ -41,9 +47,9 @@ function ExamplePanel({ context }: { context: PanelExtensionContext }): JSX.Elem
     return context.initialState as PanelState;
   });
 
-  // Filter all of our topics to find the ones with a CompresssedImage message.
+  // Filter all of our topics to find the ones with a CompressedImage message.
   const imageTopics = useMemo(
-    () => (topics ?? []).filter((topic) => topic.schemaName === "sensor_msgs/CompressedImage"),
+    () => (topics ?? []).filter((topic) => IMAGE_SCHEMAS.includes(topic.schemaName)),
     [topics],
   );
 
